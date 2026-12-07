@@ -2,14 +2,10 @@
 	"schemaVersion": 1,
 	"id": "maxenchant",
 	"version": "${version}",
-	"name": "MaxEnchant",
-	"description": "This is an example description! Tell everyone what your mod is about!",
-	"authors": [
-		"Me!"
-	],
+	"name": "Max Enchant",
+	"description": "Press J to apply compatible enchantments from the server's whitelist to the item in your main hand at their maximum levels.",
 	"contact": {
-		"homepage": "https://fabricmc.net/",
-		"sources": "https://github.com/FabricMC/fabric-example-mod"
+		"sources": "https://github.com/Zax1eref/Fabric-maxenchant-26.x"
 	},
 	"license": "CC0-1.0",
 	"icon": "assets/maxenchant/icon.png",
@@ -17,6 +13,9 @@
 	"entrypoints": {
 		"main": [
 			"net.anas.maxenchant.MaxEnchant"
+		],
+		"client": [
+			"net.anas.maxenchant.client.MaxEnchantClient"
 		],
 		"fabric-datagen": [
 			"net.anas.maxenchant.MaxEnchantDataGenerator"
