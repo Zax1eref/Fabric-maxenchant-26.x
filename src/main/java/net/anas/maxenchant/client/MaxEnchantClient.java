@@ -10,18 +10,15 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.network.chat.Component;
 
-public class MaxEnchantClient implements ClientModInitializer {
+public final class MaxEnchantClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
-        KeyMapping enchant = KeyMappingHelper.registerKeyMapping(
-                new KeyMapping("key.maxenchant.enchant", InputConstants.KEY_J, KeyMapping.Category.GAMEPLAY),
-                KeyMappingContext.IN_GAME);
-
+        KeyMapping key = KeyMappingHelper.registerKeyMapping(
+                new KeyMapping("key.maxenchant.enchant", InputConstants.KEY_J, KeyMapping.Category.GAMEPLAY), KeyMappingContext.IN_GAME);
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            while (enchant.consumeClick()) {
-                if (client.player == null || client.getConnection() == null) return;
+            while (key.consumeClick() && client.player != null) {
                 if (ClientPlayNetworking.canSend(EnchantRequest.TYPE)) {
-                    ClientPlayNetworking.send(EnchantRequest.INSTANCE);
+                    ClientPlayNetworking.send(new EnchantRequest());
                 } else {
                     client.player.sendOverlayMessage(Component.translatable("message.maxenchant.unsupported"));
                 }

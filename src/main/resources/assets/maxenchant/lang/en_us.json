@@ -1,7 +1,7 @@
 {
   "key.maxenchant.enchant": "Max Enchant held item",
-  "message.maxenchant.unsupported": "This server does not support Max Enchant.",
-  "maxenchant.applied": "Applied or upgraded %s enchantment(s).",
-  "maxenchant.no_changes": "No compatible upgrades from the whitelist.",
-  "maxenchant.need_space": "Free an inventory slot to enchant one item from this stack."
+  "message.maxenchant.unsupported": "This server does not have Max Enchant",
+  "maxenchant.applied": "Added or raised %s enchantments",
+  "maxenchant.no_changes": "Nothing to add to this item",
+  "maxenchant.swapped": "%s instead of %s"
 }

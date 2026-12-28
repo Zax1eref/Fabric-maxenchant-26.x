@@ -1,33 +1,25 @@
 {
-	"schemaVersion": 1,
-	"id": "maxenchant",
-	"version": "${version}",
-	"name": "Max Enchant",
-	"description": "Press J to apply compatible enchantments from the server's whitelist to the item in your main hand at their maximum levels.",
-	"contact": {
-		"sources": "https://github.com/Zax1eref/Fabric-maxenchant-26.x"
-	},
-	"license": "CC0-1.0",
-	"icon": "assets/maxenchant/icon.png",
-	"environment": "*",
-	"entrypoints": {
-		"main": [
-			"net.anas.maxenchant.MaxEnchant"
-		],
-		"client": [
-			"net.anas.maxenchant.client.MaxEnchantClient"
-		],
-		"fabric-datagen": [
-			"net.anas.maxenchant.MaxEnchantDataGenerator"
-		]
-	},
-	"mixins": [
-		"maxenchant.mixins.json"
-	],
-	"depends": {
-		"fabricloader": ">=0.20.1",
-		"minecraft": "~26.3",
-		"java": ">=25",
-		"fabric-api": "*"
-	}
+  "schemaVersion": 1,
+  "id": "maxenchant",
+  "version": "${version}",
+  "name": "Max Enchant",
+  "description": "Press J to put every good enchantment on the item in your hand, at the highest level.",
+  "authors": ["Zax1eref"],
+  "contact": {
+    "sources": "https://github.com/Zax1eref/Fabric-maxenchant-26.x",
+    "issues": "https://github.com/Zax1eref/Fabric-maxenchant-26.x/issues"
+  },
+  "license": "CC0-1.0",
+  "icon": "assets/maxenchant/icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["net.anas.maxenchant.MaxEnchant"],
+    "client": ["net.anas.maxenchant.client.MaxEnchantClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.3",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
 }

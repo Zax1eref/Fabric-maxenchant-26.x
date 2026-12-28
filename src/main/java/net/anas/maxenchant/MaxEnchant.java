@@ -1,138 +1,139 @@
 package net.anas.maxenchant;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonParser;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.ComponentUtils;
 import net.minecraft.resources.Identifier;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.EnchantmentTags;
 import net.minecraft.tags.TagKey;
+import net.minecraft.util.Prediction;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
-import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.item.enchantment.ItemEnchantments;
-import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
-public class MaxEnchant implements ModInitializer {
-	public static final String MOD_ID = "maxenchant";
-	private static final TagKey<Enchantment> BENEFICIAL = TagKey.create(Registries.ENCHANTMENT, id("beneficial"));
-	private static final List<Set<ResourceKey<Enchantment>>> STACKABLE_GROUPS = List.of(
-			Set.of(Enchantments.PROTECTION, Enchantments.FIRE_PROTECTION,
-					Enchantments.BLAST_PROTECTION, Enchantments.PROJECTILE_PROTECTION),
-			Set.of(Enchantments.SHARPNESS, Enchantments.SMITE, Enchantments.BANE_OF_ARTHROPODS),
-			Set.of(Enchantments.INFINITY, Enchantments.MENDING),
-			Set.of(Enchantments.MULTISHOT, Enchantments.PIERCING),
-			Set.of(Enchantments.DENSITY, Enchantments.BREACH, Enchantments.SMITE, Enchantments.BANE_OF_ARTHROPODS),
-			Set.of(Enchantments.DEPTH_STRIDER, Enchantments.FROST_WALKER)
-	);
-	private static final List<Set<ResourceKey<Enchantment>>> EXCLUSIVE_PAIRS = List.of(
-			Set.of(Enchantments.SILK_TOUCH, Enchantments.FORTUNE),
-			Set.of(Enchantments.RIPTIDE, Enchantments.LOYALTY),
-			Set.of(Enchantments.RIPTIDE, Enchantments.CHANNELING)
-	);
+/** One key press puts every good enchantment on the held item. */
+public final class MaxEnchant implements ModInitializer {
+    public static final String MOD_ID = "maxenchant";
 
-	public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
+    private static final TagKey<Enchantment> BENEFICIAL = tag("beneficial");
+    /** Enchantments that exclude each other in the game, but not here. */
+    private static final TagKey<Enchantment> STACKABLE = tag("stackable");
 
-	@Override
-	public void onInitialize() {
-		ServerLifecycleEvents.SERVER_STARTING.register(server -> WhitelistConfig.reload());
-		ServerLifecycleEvents.END_DATA_PACK_RELOAD.register((server, resources, success) -> {
-			if (success) WhitelistConfig.reload();
-		});
-		PayloadTypeRegistry.serverboundPlay().register(EnchantRequest.TYPE, EnchantRequest.CODEC);
-		ServerPlayNetworking.registerGlobalReceiver(EnchantRequest.TYPE, (request, context) -> {
-			ServerPlayer player = context.player();
-			if (!player.isAlive() || player.isSpectator()) return;
-			int changed = enchantHeldItem(player);
-			Component message = switch (changed) {
-				case -1 -> Component.translatable("maxenchant.need_space");
-				case 0 -> Component.translatable("maxenchant.no_changes");
-				default -> Component.translatable("maxenchant.applied", changed);
-			};
-			player.sendOverlayMessage(message);
-		});
-	}
+    /** Ids, or * for everything in the tag. Nothing is allowed until the settings file was read. */
+    static Set<String> whitelist = Set.of();
 
-	// Returns the number of enchantments changed, or -1 if the rest of the stack needs a slot.
-	public static int enchantHeldItem(ServerPlayer player) {
-		ItemStack held = player.getMainHandItem();
-		if (held.isEmpty() || player.isSpectator() || !player.isAlive()) return 0;
+    @Override
+    public void onInitialize() {
+        ServerLifecycleEvents.SERVER_STARTING.register(server -> readWhitelist());
+        ServerLifecycleEvents.END_DATA_PACK_RELOAD.register((server, resources, success) -> readWhitelist());
+        PayloadTypeRegistry.serverboundPlay().register(EnchantRequest.TYPE, EnchantRequest.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(EnchantRequest.TYPE, (request, context) -> {
+            if (context.player().isAlive() && !context.player().isSpectator()) {
+                context.player().sendOverlayMessage(enchantHeldItem(context.player()));
+            }
+        });
+    }
 
-		boolean plainBook = held.is(Items.BOOK);
-		boolean book = plainBook || held.is(Items.ENCHANTED_BOOK);
-		ItemStack result = plainBook ? held.transmuteCopy(Items.ENCHANTED_BOOK, 1) : held;
-		if (!EnchantmentHelper.canStoreEnchantments(result)) return 0;
+    /** Servers can narrow the tag down in a file. Without the file everything in the tag is allowed. */
+    private static void readWhitelist() {
+        Path file = FabricLoader.getInstance().getConfigDir().resolve("maxenchant.json");
+        try {
+            whitelist = Files.notExists(file) ? Set.of("*") : JsonParser.parseString(Files.readString(file)).getAsJsonObject()
+                    .getAsJsonArray("whitelist").asList().stream().map(JsonElement::getAsString).collect(Collectors.toSet());
+        } catch (Exception e) {
+            LoggerFactory.getLogger(MOD_ID).error("Cannot read {}, the list stays as it was", file, e);
+        }
+    }
 
-		var registry = player.registryAccess().lookupOrThrow(Registries.ENCHANTMENT);
-		var random = player.getRandom();
-		var candidates = registry.listElements()
-				.filter(entry -> entry.is(BENEFICIAL) && !entry.is(EnchantmentTags.CURSE))
-				.filter(entry -> WhitelistConfig.allows(entry.key().identifier()))
-				.filter(entry -> book || entry.value().canEnchant(held))
-				.sorted(candidateOrder(random.nextBoolean(), random.nextBoolean()))
-				.toList();
+    /** Returns what to tell the player. */
+    static Component enchantHeldItem(ServerPlayer player) {
+        ItemStack held = player.getMainHandItem();
+        ItemStack item = held.is(Items.BOOK) ? held.transmuteCopy(Items.ENCHANTED_BOOK, 1) : held.copyWithCount(1);
+        if (!EnchantmentHelper.canStoreEnchantments(item)) {
+            return Component.translatable("maxenchant.no_changes");
+        }
+        List<Holder.Reference<Enchantment>> wanted = player.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).listElements()
+                .filter(it -> it.is(BENEFICIAL) && !it.is(EnchantmentTags.CURSE))
+                .filter(it -> whitelist.contains("*") || whitelist.contains(it.key().identifier().toString()))
+                .filter(it -> item.is(Items.ENCHANTED_BOOK) || it.value().canEnchant(item))
+                .sorted(Comparator.comparing(it -> it.key().identifier()))
+                .toList();
 
-		var selected = new ItemEnchantments.Mutable(EnchantmentHelper.getEnchantmentsForCrafting(result));
-		int changed = 0;
-		for (var candidate : candidates) {
-			int current = selected.getLevel(candidate);
-			int max = candidate.value().getMaxLevel();
-			if (current >= max || (current == 0 && !canCombine(candidate, selected.keySet()))) continue;
-			selected.upgrade(candidate, max);
-			changed++;
-		}
-		if (changed == 0) return 0;
+        var enchantments = new ItemEnchantments.Mutable(EnchantmentHelper.getEnchantmentsForCrafting(item));
+        int raised = raise(enchantments, wanted);
+        Component message = raised > 0 ? Component.translatable("maxenchant.applied", raised) : swap(enchantments, wanted);
+        if (message == null) {
+            return Component.translatable("maxenchant.no_changes");
+        }
+        EnchantmentHelper.setEnchantments(item, enchantments.toImmutable());
+        ItemStack rest = held.copyWithCount(held.getCount() - 1);
+        player.setItemInHand(InteractionHand.MAIN_HAND, item);
+        player.getInventory().placeItemBackInInventory(rest, Prediction.SERVER_ONLY);
+        return message;
+    }
 
-		if (held.getCount() > 1) {
-			int slot = player.getInventory().getFreeSlot();
-			if (slot < 0) return -1;
-			if (!plainBook) result = held.copyWithCount(1);
-			player.getInventory().setItem(slot, held.copyWithCount(held.getCount() - 1));
-		}
-		EnchantmentHelper.setEnchantments(result, selected.toImmutable());
-		if (result != held) player.setItemInHand(InteractionHand.MAIN_HAND, result);
-		return changed;
-	}
+    private static int raise(ItemEnchantments.Mutable enchantments, Collection<? extends Holder<Enchantment>> wanted) {
+        int raised = 0;
+        for (var it : wanted) {
+            int level = enchantments.getLevel(it);
+            int max = it.value().getMaxLevel();
+            if (level < max && (level > 0 || enchantments.keySet().stream().noneMatch(other -> exclude(it, other)))) {
+                enchantments.set(it, max);
+                raised++;
+            }
+        }
+        return raised;
+    }
 
-	private static Comparator<Holder.Reference<Enchantment>> candidateOrder(boolean preferSilkTouch, boolean preferRiptide) {
-		var preferredMining = preferSilkTouch ? Enchantments.SILK_TOUCH : Enchantments.FORTUNE;
-		// Try Riptide before both alternatives, or after both so Loyalty and Channeling can coexist.
-		int riptideOrder = preferRiptide ? -1 : 1;
-		return Comparator.comparing((Holder.Reference<Enchantment> entry) -> !entry.is(preferredMining))
-				.thenComparingInt(entry -> entry.is(Enchantments.RIPTIDE) ? riptideOrder : 0)
-				.thenComparing(entry -> entry.key().identifier());
-	}
+    /**
+     * The item is full, but Silk Touch had to stay out because of Fortune: now they change places. Only what the next key
+     * press can bring back is taken off.
+     * shortcut: goes back and forth between two sets, a third one of a data pack is never reached
+     */
+    private static Component swap(ItemEnchantments.Mutable enchantments, List<Holder.Reference<Enchantment>> wanted) {
+        var in = wanted.stream().filter(it -> enchantments.getLevel(it) == 0)
+                .filter(it -> enchantments.keySet().stream().filter(other -> exclude(it, other))
+                        .allMatch(other -> wanted.contains(other) && enchantments.getLevel(other) <= other.value().getMaxLevel()))
+                .toList();
+        if (in.isEmpty()) {
+            return null;
+        }
+        var out = enchantments.keySet().stream().filter(other -> in.stream().anyMatch(it -> exclude(it, other))).toList();
+        enchantments.removeIf(out::contains);
+        raise(enchantments, in);
+        return Component.translatable("maxenchant.swapped", names(in.stream().filter(it -> enchantments.getLevel(it) > 0).toList()), names(out));
+    }
 
-	private static boolean canCombine(Holder<Enchantment> candidate, Set<Holder<Enchantment>> existing) {
-		for (var other : existing) {
-			if (shareGroup(candidate, other, EXCLUSIVE_PAIRS)) return false;
-			if (!Enchantment.areCompatible(candidate, other) && !shareGroup(candidate, other, STACKABLE_GROUPS)) return false;
-		}
-		return true;
-	}
+    private static boolean exclude(Holder<Enchantment> one, Holder<Enchantment> other) {
+        return !Enchantment.areCompatible(one, other) && !(one.is(STACKABLE) && other.is(STACKABLE));
+    }
 
-	private static boolean shareGroup(Holder<Enchantment> first, Holder<Enchantment> second,
-			List<Set<ResourceKey<Enchantment>>> groups) {
-		for (var group : groups) {
-			if (first.is(group::contains) && second.is(group::contains)) return true;
-		}
-		return false;
-	}
+    private static Component names(Collection<? extends Holder<Enchantment>> enchantments) {
+        return ComponentUtils.formatList(enchantments.stream().map(it -> it.value().description()).toList(), Component.literal(", "));
+    }
 
-	public static Identifier id(String path) {
-		return Identifier.fromNamespaceAndPath(MOD_ID, path);
-	}
+    private static TagKey<Enchantment> tag(String name) {
+        return TagKey.create(Registries.ENCHANTMENT, Identifier.fromNamespaceAndPath(MOD_ID, name));
+    }
 }

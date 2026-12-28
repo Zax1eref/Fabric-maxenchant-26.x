@@ -3,5 +3,5 @@
   "message.maxenchant.unsupported": "เซิร์ฟเวอร์นี้ไม่รองรับ Max Enchant",
   "maxenchant.applied": "เพิ่มหรืออัปเกรดเอนแชนต์แล้ว %s รายการ",
   "maxenchant.no_changes": "ไม่มีเอนแชนต์ในรายการที่อนุญาตให้เพิ่มหรืออัปเกรดบนไอเทมนี้ได้",
-  "maxenchant.need_space": "เว้นช่องเก็บของให้ว่าง 1 ช่อง เพื่อแยกไอเทมจากกองนี้มาเอนแชนต์ 1 ชิ้น"
+  "maxenchant.swapped": "เปลี่ยนเป็น %s แทน %s"
 }
