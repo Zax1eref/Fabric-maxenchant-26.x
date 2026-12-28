@@ -8,7 +8,10 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.EnchantmentTags;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -20,10 +23,26 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.Comparator;
+import java.util.List;
 import java.util.Set;
 
 public class MaxEnchant implements ModInitializer {
 	public static final String MOD_ID = "maxenchant";
+	private static final TagKey<Enchantment> BENEFICIAL = TagKey.create(Registries.ENCHANTMENT, id("beneficial"));
+	private static final List<Set<ResourceKey<Enchantment>>> STACKABLE_GROUPS = List.of(
+			Set.of(Enchantments.PROTECTION, Enchantments.FIRE_PROTECTION,
+					Enchantments.BLAST_PROTECTION, Enchantments.PROJECTILE_PROTECTION),
+			Set.of(Enchantments.SHARPNESS, Enchantments.SMITE, Enchantments.BANE_OF_ARTHROPODS),
+			Set.of(Enchantments.INFINITY, Enchantments.MENDING),
+			Set.of(Enchantments.MULTISHOT, Enchantments.PIERCING),
+			Set.of(Enchantments.DENSITY, Enchantments.BREACH, Enchantments.SMITE, Enchantments.BANE_OF_ARTHROPODS),
+			Set.of(Enchantments.DEPTH_STRIDER, Enchantments.FROST_WALKER)
+	);
+	private static final List<Set<ResourceKey<Enchantment>>> EXCLUSIVE_PAIRS = List.of(
+			Set.of(Enchantments.SILK_TOUCH, Enchantments.FORTUNE),
+			Set.of(Enchantments.RIPTIDE, Enchantments.LOYALTY),
+			Set.of(Enchantments.RIPTIDE, Enchantments.CHANNELING)
+	);
 
 	public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
 
@@ -58,12 +77,12 @@ public class MaxEnchant implements ModInitializer {
 		if (!EnchantmentHelper.canStoreEnchantments(result)) return 0;
 
 		var registry = player.registryAccess().lookupOrThrow(Registries.ENCHANTMENT);
-		var preferred = player.getRandom().nextBoolean() ? Enchantments.SILK_TOUCH : Enchantments.FORTUNE;
+		var random = player.getRandom();
 		var candidates = registry.listElements()
+				.filter(entry -> entry.is(BENEFICIAL) && !entry.is(EnchantmentTags.CURSE))
 				.filter(entry -> WhitelistConfig.allows(entry.key().identifier()))
 				.filter(entry -> book || entry.value().canEnchant(held))
-				.sorted(Comparator.comparing((Holder.Reference<Enchantment> entry) -> !entry.is(preferred))
-						.thenComparing(entry -> entry.key().identifier()))
+				.sorted(candidateOrder(random.nextBoolean(), random.nextBoolean()))
 				.toList();
 
 		var selected = new ItemEnchantments.Mutable(EnchantmentHelper.getEnchantmentsForCrafting(result));
@@ -88,13 +107,29 @@ public class MaxEnchant implements ModInitializer {
 		return changed;
 	}
 
+	private static Comparator<Holder.Reference<Enchantment>> candidateOrder(boolean preferSilkTouch, boolean preferRiptide) {
+		var preferredMining = preferSilkTouch ? Enchantments.SILK_TOUCH : Enchantments.FORTUNE;
+		// Try Riptide before both alternatives, or after both so Loyalty and Channeling can coexist.
+		int riptideOrder = preferRiptide ? -1 : 1;
+		return Comparator.comparing((Holder.Reference<Enchantment> entry) -> !entry.is(preferredMining))
+				.thenComparingInt(entry -> entry.is(Enchantments.RIPTIDE) ? riptideOrder : 0)
+				.thenComparing(entry -> entry.key().identifier());
+	}
+
 	private static boolean canCombine(Holder<Enchantment> candidate, Set<Holder<Enchantment>> existing) {
 		for (var other : existing) {
-			if (!Enchantment.areCompatible(candidate, other)
-					|| (candidate.is(Enchantments.SILK_TOUCH) && other.is(Enchantments.FORTUNE))
-					|| (candidate.is(Enchantments.FORTUNE) && other.is(Enchantments.SILK_TOUCH))) return false;
+			if (shareGroup(candidate, other, EXCLUSIVE_PAIRS)) return false;
+			if (!Enchantment.areCompatible(candidate, other) && !shareGroup(candidate, other, STACKABLE_GROUPS)) return false;
 		}
 		return true;
+	}
+
+	private static boolean shareGroup(Holder<Enchantment> first, Holder<Enchantment> second,
+			List<Set<ResourceKey<Enchantment>>> groups) {
+		for (var group : groups) {
+			if (first.is(group::contains) && second.is(group::contains)) return true;
+		}
+		return false;
 	}
 
 	public static Identifier id(String path) {

@@ -23,7 +23,7 @@ public final class WhitelistConfig {
     private static final Gson GSON = new GsonBuilder().setStrictness(Strictness.STRICT).create();
     private static final String DEFAULT_CONFIG = """
             {
-              "_help": "Use * for all enchantments, or replace it with IDs such as minecraft:fortune and minecraft:unbreaking. An empty list allows none.",
+              "_help": "Use * for all enchantments in #maxenchant:beneficial, or list IDs from that tag such as minecraft:fortune. Curses are always excluded. An empty list allows none.",
               "whitelist": ["*"]
             }
             """;
